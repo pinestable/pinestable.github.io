@@ -32,6 +32,10 @@ practice_links = [
     '#setup-heading',
 ]
 expected = {
+    'redirectproof/privacy/index.html': ('ee65a99f313d71bfbca99b42f633de21104a2724db391b4df0e41cc0cd3bd9d6',
+        ['mailto:redirectproof@agentmail.to']),
+    'redirectproof/support/index.html': ('f1b0a221a77371de510983edeae72af926c936ee9ee4dbcb0fa562ecf7c979e2',
+        ['mailto:redirectproof@agentmail.to', '/redirectproof/privacy/']),
     practice_path: (practice_hash, practice_links),
     'index.html': ('40827437f1aa56fea348e4e462ca9abb79fda0ae44f7c3b045da6120f5b9ab38',
                    None),
@@ -204,6 +208,57 @@ class Practice(Check):
         assert (self.reveals, self.summaries, self.boxes, self.checkboxes) == (4, 4, 4, 4), 'practice controls'
 
 
+# Only these two routes accept the RedirectProof document schema.
+redirectproof_sources = {
+    'redirectproof/privacy/index.html': ('privacy.md',
+        '89fe3e75b7009a7ed156e82ac9b9052a2beeed4fd6d846c7b2876ac5d5bcd0be'),
+    'redirectproof/support/index.html': ('support.md',
+        'bfb3f6c0944fc127cbb96f2a9569eccb897074a257c4e5f30f294bc5569c2158'),
+}
+
+
+class RedirectProof(Check):
+    def __init__(self):
+        super().__init__()
+        self.blocks, self.parts = [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'h2':
+            assert not attrs, 'redirectproof h2 attributes'
+            self.stack.append(tag)
+        else:
+            super().handle_starttag(tag, attrs)
+        if tag in {'h1', 'h2', 'p'}:
+            assert self.stack[:-1] == ['html', 'body', 'main'], 'document structure'
+            self.parts = []
+
+    def handle_data(self, data):
+        if any(tag in self.stack for tag in {'h1', 'h2', 'p'}):
+            self.parts.append(data)
+        elif data.strip():
+            assert self.stack == ['html', 'head', 'title'], 'unexpected visible text'
+
+    def handle_endtag(self, tag):
+        if tag in {'h1', 'h2', 'p'}:
+            self.blocks.append((tag, ''.join(self.parts)))
+        super().handle_endtag(tag)
+
+
+def check_redirectproof_content(filename, text):
+    source_name, digest = redirectproof_sources[filename]
+    source = (root / 'tests/redirectproof' / source_name).read_bytes()
+    check_digest(source, digest, source_name)
+    blocks, links = [], []
+    for block in source.decode('utf-8').strip().split('\n\n'):
+        match = re.fullmatch(r'(#{1,2}) (.*)', block)
+        tag, prose = ('h' + str(len(match[1])), match[2]) if match else ('p', block)
+        links.extend(re.findall(r'\[[^\]]+\]\(([^)]+)\)', prose))
+        prose = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', prose)
+        blocks.append((tag, prose))
+    parser = check_markup(filename, text, links)
+    assert parser.blocks == blocks, 'visible content equivalence'
+
+
 def check_inventory(actual_files, actual_html):
     assert actual_files == set(manifest) | (set(expected) - {'index.html', 'privacy/index.html'}), 'site inventory'
     assert actual_html == set(expected), 'HTML inventory'
@@ -215,7 +270,8 @@ def check_digest(data, digest, filename):
 
 def check_markup(filename, text, links):
     parser = (Landing() if filename == 'index.html' else
-              Practice() if filename == practice_path else Check())
+              Practice() if filename == practice_path else
+              RedirectProof() if filename in redirectproof_sources else Check())
     parser.feed(text)
     parser.close()
     assert not parser.stack, 'unclosed markup'
@@ -319,6 +375,24 @@ for filename, (digest, links) in expected.items():
     # Practice-only markup must still fail the original privacy parser.
     rejects('details', lambda: check_markup(filename, text.replace(
         '<body>', '<body><details></details>'), links))
+
+
+for filename in redirectproof_sources:
+    text = (root / filename).read_text()
+    check_redirectproof_content(filename, text)
+    print('PASS approved source bytes, visible text and link equivalence:', filename)
+    rejects('visible content equivalence', lambda: check_redirectproof_content(
+        filename, text.replace('one free check', 'two free checks', 1)))
+    rejects('exact links', lambda: check_redirectproof_content(
+        filename, text.replace('mailto:redirectproof@agentmail.to', 'mailto:wrong@example.com', 1)))
+    rejects('script', lambda: check_redirectproof_content(
+        filename, text.replace('<body>', '<body><script></script>', 1)))
+    rejects('onload', lambda: check_redirectproof_content(
+        filename, text.replace('<body>', '<body onload="alert(1)">', 1)))
+    rejects('unexpected visible text', lambda: check_redirectproof_content(
+        filename, text.replace('</main>', '</main>Extra prose', 1)))
+    rejects('visible content equivalence', lambda: check_redirectproof_content(
+        filename, text.replace('<h2>', '<p>', 1).replace('</h2>', '</p>', 1)))
 
 
 class Quiet(SimpleHTTPRequestHandler):
