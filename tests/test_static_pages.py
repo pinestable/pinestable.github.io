@@ -246,7 +246,7 @@ class RedirectProof(Check):
 
 def check_redirectproof_content(filename, text):
     source_name, digest = redirectproof_sources[filename]
-    source = (root / 'tests/redirectproof' / source_name).read_bytes()
+    source = (root / 'tests/_redirectproof' / source_name).read_bytes()
     check_digest(source, digest, source_name)
     blocks, links = [], []
     for block in source.decode('utf-8').strip().split('\n\n'):

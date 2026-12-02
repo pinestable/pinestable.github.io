@@ -6,7 +6,7 @@ permissions: {}
 jobs:
   static-pages:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Read public PR merge commit
         shell: bash
@@ -24,3 +24,12 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/site"
           python3 tests/test_static_pages.py
+      - name: Check legacy Jekyll build output
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/site"
+          git fetch --depth=1 origin "$BASE_SHA"
+          python3 .github/scripts/check_pages_build.py --base "$BASE_SHA" --evidence "$RUNNER_TEMP/pages-build"
