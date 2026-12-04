@@ -277,7 +277,7 @@ def check_redirectproof_content(filename, text):
 
 
 def check_inventory(actual_files, actual_html):
-    assert actual_files == set(manifest) | (set(expected) - {'index.html', 'privacy/index.html'}), 'site inventory'
+    assert actual_files == set(manifest) | (set(expected) - {'index.html', 'privacy/index.html'}) | {'redirectproof/reviewer/redirectproof-reviewer.mp4'}, 'site inventory'
     assert actual_html == set(expected), 'HTML inventory'
 
 
